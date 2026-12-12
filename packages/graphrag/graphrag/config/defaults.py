@@ -171,7 +171,9 @@ class ExtractGraphDefaults:
     )
     # Zero skips the extra gleaning pass, which otherwise doubles LLM calls per chunk.
     max_gleanings: int = 0
-    completion_model_id: str = DEFAULT_EXTRACT_MODEL_ID
+    # The generated settings.yaml points this at DEFAULT_EXTRACT_MODEL_ID.
+    # Programmatic configs that only register one model keep using that model.
+    completion_model_id: str = DEFAULT_COMPLETION_MODEL_ID
     model_instance_name: str = "extract_graph"
 
 
@@ -342,7 +344,7 @@ class SummarizeDescriptionsDefaults:
     prompt: None = None
     max_length: int = 500
     max_input_tokens: int = 4_000
-    completion_model_id: str = DEFAULT_EXTRACT_MODEL_ID
+    completion_model_id: str = DEFAULT_COMPLETION_MODEL_ID
     model_instance_name: str = "summarize_descriptions"
 
 

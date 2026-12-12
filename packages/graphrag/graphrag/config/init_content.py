@@ -179,13 +179,13 @@ embed_text:
   embedding_model_id: {graphrag_config_defaults.embed_text.embedding_model_id}
 
 extract_graph:
-  completion_model_id: {graphrag_config_defaults.extract_graph.completion_model_id}
+  completion_model_id: {defs.DEFAULT_EXTRACT_MODEL_ID}
   prompt: "prompts/extract_graph.txt"
   entity_types: [{",".join(graphrag_config_defaults.extract_graph.entity_types)}]
   max_gleanings: {graphrag_config_defaults.extract_graph.max_gleanings}
 
 summarize_descriptions:
-  completion_model_id: {graphrag_config_defaults.summarize_descriptions.completion_model_id}
+  completion_model_id: {defs.DEFAULT_EXTRACT_MODEL_ID}
   prompt: "prompts/summarize_descriptions.txt"
   max_length: {graphrag_config_defaults.summarize_descriptions.max_length}
 
