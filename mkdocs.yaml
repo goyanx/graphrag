@@ -24,6 +24,7 @@ nav:
   - Home:
       - Welcome: "index.md"
       - Getting Started: "get_started.md"
+      - Local GraphRAG: "local_deployment.md"
       - Development Guide: "developing.md"
   - Indexing:
       - Overview: "index/overview.md"

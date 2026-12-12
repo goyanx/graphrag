@@ -4,10 +4,17 @@
 """CLI implementation of the initialization subcommand."""
 
 import logging
+import os
 from pathlib import Path
 
-from graphrag.config.defaults import graphrag_config_defaults
-from graphrag.config.init_content import INIT_DOTENV, INIT_YAML
+from graphrag_llm.config.local_only import enforce_local_only, local_only_enabled
+
+from graphrag.config.defaults import (
+    DEFAULT_API_BASE,
+    DEFAULT_MODEL_PROVIDER,
+    graphrag_config_defaults,
+)
+from graphrag.config.init_content import INIT_YAML, build_dotenv
 from graphrag.prompts.index.community_report import (
     COMMUNITY_REPORT_PROMPT,
 )
@@ -55,26 +62,39 @@ def initialize_project_at(
     """
     logger.info("Initializing project at %s", path)
     root = Path(path).resolve()
-    root.mkdir(parents=True, exist_ok=True)
-
     settings_yaml = root / "settings.yaml"
     if settings_yaml.exists() and not force:
         msg = f"Project already initialized at {root}"
         raise ValueError(msg)
 
+    api_base = os.environ.get("GRAPHRAG_API_BASE", DEFAULT_API_BASE)
+    if local_only_enabled():
+        # Fail before writing files or opening a socket. A missing or commercial
+        # base would otherwise be saved and used on the next index.
+        enforce_local_only(
+            model=model,
+            model_provider=DEFAULT_MODEL_PROVIDER,
+            api_bases=[api_base],
+        )
+
+    root.mkdir(parents=True, exist_ok=True)
     input_path = (
         root / (graphrag_config_defaults.input_storage.base_dir or "input")
     ).resolve()
     input_path.mkdir(parents=True, exist_ok=True)
-    # using replace with custom tokens instead of format here because we have a placeholder for GRAPHRAG_API_KEY that is used later for .env overlay
-    formatted = INIT_YAML.replace("<DEFAULT_COMPLETION_MODEL>", model).replace(
-        "<DEFAULT_EMBEDDING_MODEL>", embedding_model
-    )
-    settings_yaml.write_text(formatted, encoding="utf-8", errors="strict")
+    settings_yaml.write_text(INIT_YAML, encoding="utf-8", errors="strict")
 
     dotenv = root / ".env"
     if not dotenv.exists() or force:
-        dotenv.write_text(INIT_DOTENV, encoding="utf-8", errors="strict")
+        dotenv.write_text(
+            build_dotenv(
+                completion_model=model,
+                embedding_model=embedding_model,
+                api_base=api_base,
+            ),
+            encoding="utf-8",
+            errors="strict",
+        )
 
     prompts_dir = root / "prompts"
     prompts_dir.mkdir(parents=True, exist_ok=True)

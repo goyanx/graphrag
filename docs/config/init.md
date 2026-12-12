@@ -11,7 +11,11 @@ graphrag init [--root PATH] [--force, --no-force]
 ## Options
 
 - `--root PATH` - The project root directory to initialize graphrag at. Default is the current directory.
+- `--model`, `-m` - Chat model id written to `GRAPHRAG_COMPLETION_MODEL`. Default: `qwen2.5:14b-instruct-q4_K_M`.
+- `--embedding`, `-e` - Embedding model id written to `GRAPHRAG_EMBEDDING_MODEL`. Default: `nomic-embed-text`.
 - `--force`, `--no-force` - Optional, default is --no-force. Overwrite existing configuration and prompt files if they exist.
+
+The generated `.env` sets `GRAPHRAG_API_KEY=ollama`, `GRAPHRAG_API_BASE` (default `http://127.0.0.1:11434/v1`), and `GRAPHRAG_LOCAL_ONLY=true`. `settings.yaml` reads the model ids and the base URL from those variables. Init fails immediately if local-only mode is on and `GRAPHRAG_API_BASE` is a commercial host. See [Local GraphRAG](../local_deployment.md).
 
 ## Example
 

@@ -1,0 +1,109 @@
+# Local GraphRAG stack for 2x 12 GB NVIDIA GPUs.
+#
+#   docker compose up --build
+#
+# First start downloads the default models (about 9 GB) into the ollama volume.
+# Works with Docker Desktop on Windows (WSL2 backend + NVIDIA GPU support) and
+# with Docker Engine on Linux. The GraphRAG container never receives a real
+# OpenAI key: OPENAI_API_KEY inside the container is the placeholder "ollama"
+# and every model call is pinned at http://ollama:11434/v1.
+
+name: graphrag-local
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      OLLAMA_HOST: 0.0.0.0:11434
+      # Keep the chat model and the embedding model loaded together.
+      OLLAMA_MAX_LOADED_MODELS: "2"
+      # Match GraphRAG concurrent_requests=1. Raise both together if you swap
+      # in a smaller model that has KV-cache room for a second sequence.
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: 24h
+      # 12288 tokens fits the 14B Q4 weights plus q8 KV cache on one 12 GB GPU.
+      OLLAMA_CONTEXT_LENGTH: "12288"
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+    volumes:
+      - ollama-models:/root/.ollama
+    ports:
+      - "11434:11434"
+    shm_size: "2gb"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  model-init:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      GRAPHRAG_COMPLETION_MODEL: ${GRAPHRAG_COMPLETION_MODEL:-qwen2.5:14b-instruct-q4_K_M}
+      GRAPHRAG_EMBEDDING_MODEL: ${GRAPHRAG_EMBEDDING_MODEL:-nomic-embed-text}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        ollama pull "$$GRAPHRAG_COMPLETION_MODEL"
+        ollama pull "$$GRAPHRAG_EMBEDDING_MODEL"
+    restart: "no"
+
+  graphrag-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      model-init:
+        condition: service_completed_successfully
+    environment:
+      GRAPHRAG_LOCAL_ONLY: "true"
+      GRAPHRAG_API_KEY: ollama
+      GRAPHRAG_API_BASE: http://ollama:11434/v1
+      GRAPHRAG_COMPLETION_MODEL: ${GRAPHRAG_COMPLETION_MODEL:-qwen2.5:14b-instruct-q4_K_M}
+      GRAPHRAG_EMBEDDING_MODEL: ${GRAPHRAG_EMBEDDING_MODEL:-nomic-embed-text}
+      GRAPHRAG_WORKSPACES_DIR: /data/workspaces
+      GRAPHRAG_IMPORT_DIR: /data/import
+      GRAPHRAG_MCP_TRANSPORT: streamable-http
+      GRAPHRAG_MCP_HOST: 0.0.0.0
+      GRAPHRAG_MCP_PORT: "8000"
+      # Dummy values so a stray LiteLLM fallback cannot reach api.openai.com.
+      OPENAI_API_KEY: ollama
+      OPENAI_API_BASE: http://ollama:11434/v1
+      OPENAI_BASE_URL: http://ollama:11434/v1
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./workspaces:/data/workspaces
+      - ./import:/data/import
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).read()",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    restart: unless-stopped
+
+volumes:
+  ollama-models:

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Unpack, cast
 import litellm
 from azure.identity import DefaultAzureCredential, get_bearer_token_provider
 
+from graphrag_llm.config.local_only import guard_litellm_request
 from graphrag_llm.config.types import AuthMethod
 from graphrag_llm.embedding.embedding import LLMEmbedding
 from graphrag_llm.middleware import with_middleware_pipeline
@@ -189,6 +190,13 @@ def _create_base_embeddings(
         kwargs.pop("metrics", None)  # Remove metrics if present
         new_args: dict[str, Any] = {**base_args, **kwargs}
         model_config.validate_provider_auth_args(new_args)
+        guard_litellm_request(
+            model=model_config.model,
+            model_provider=model_config.model_provider,
+            api_base=model_config.api_base,
+            call_args=model_config.call_args,
+            request_args=new_args,
+        )
 
         response = cast("litellm.EmbeddingResponse", litellm.embedding(**new_args))
         return _convert_embedding_response(response, new_args["model"])
@@ -197,6 +205,13 @@ def _create_base_embeddings(
         kwargs.pop("metrics", None)  # Remove metrics if present
         new_args: dict[str, Any] = {**base_args, **kwargs}
         model_config.validate_provider_auth_args(new_args)
+        guard_litellm_request(
+            model=model_config.model,
+            model_provider=model_config.model_provider,
+            api_base=model_config.api_base,
+            call_args=model_config.call_args,
+            request_args=new_args,
+        )
 
         response = await litellm.aembedding(**new_args)
         return _convert_embedding_response(response, new_args["model"])

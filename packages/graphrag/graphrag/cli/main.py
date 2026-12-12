@@ -112,12 +112,20 @@ def _initialize_cli(
         DEFAULT_COMPLETION_MODEL,
         "--model",
         "-m",
+        help=(
+            "Local chat model id (default fits one 12 GB GPU). "
+            "Written to GRAPHRAG_COMPLETION_MODEL in .env."
+        ),
         prompt="Specify the default chat model to use",
     ),
     embedding_model: str = typer.Option(
         DEFAULT_EMBEDDING_MODEL,
         "--embedding",
         "-e",
+        help=(
+            "Local embedding model id (default is nomic-embed-text, 768 dimensions). "
+            "Written to GRAPHRAG_EMBEDDING_MODEL in .env."
+        ),
         prompt="Specify the default embedding model to use",
     ),
     force: bool = typer.Option(

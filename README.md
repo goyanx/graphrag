@@ -28,6 +28,16 @@ The GraphRAG project is a data pipeline and transformation suite that is designe
 
 To learn more about GraphRAG and how it can be used to enhance your LLM's ability to reason about your private data, please visit the <a href="https://www.microsoft.com/en-us/research/blog/graphrag-unlocking-llm-discovery-on-narrative-private-data/" target="_blank">Microsoft Research Blog Post.</a>
 
+## Local open-source setup
+
+This fork runs GraphRAG against a local Ollama server instead of OpenAI. Defaults are `qwen2.5:14b-instruct-q4_K_M` (about 9 GB, one of two 12 GB GPUs) and `nomic-embed-text` (about 275 MB, 768 dimensions, the other GPU), with 128 GB of system RAM assumed for the Python stack and any KV-cache spill. `GRAPHRAG_LOCAL_ONLY` defaults to `true` and rejects `api.openai.com`, Azure OpenAI, Anthropic, and other commercial model hosts before a request is sent. The API key written by `graphrag init` is the placeholder `ollama`.
+
+```bash
+docker compose up --build
+```
+
+That starts Ollama on both GPUs, pulls the two default models, and serves the MCP server at `http://127.0.0.1:8000/mcp`. Details, model swaps, and a Cursor config are in [docs/local_deployment.md](docs/local_deployment.md).
+
 ## Quickstart
 
 To get started with the GraphRAG system we recommend trying the [command line quickstart](https://microsoft.github.io/graphrag/get_started/).

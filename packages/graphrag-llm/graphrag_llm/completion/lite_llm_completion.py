@@ -11,6 +11,7 @@ from azure.identity import DefaultAzureCredential, get_bearer_token_provider
 from litellm import ModelResponse  # type: ignore
 
 from graphrag_llm.completion.completion import LLMCompletion
+from graphrag_llm.config.local_only import guard_litellm_request
 from graphrag_llm.config.types import AuthMethod
 from graphrag_llm.middleware import (
     with_middleware_pipeline,
@@ -267,6 +268,13 @@ def _create_base_completions(
         if json_object and "response_format" not in new_args:
             new_args["response_format"] = {"type": "json_object"}
 
+        guard_litellm_request(
+            model=model_config.model,
+            model_provider=model_config.model_provider,
+            api_base=model_config.api_base,
+            call_args=model_config.call_args,
+            request_args=new_args,
+        )
         response = cast(
             "ModelResponse | litellm.CustomStreamWrapper",
             litellm.completion(**new_args),
@@ -295,6 +303,13 @@ def _create_base_completions(
         if json_object and "response_format" not in new_args:
             new_args["response_format"] = {"type": "json_object"}
 
+        guard_litellm_request(
+            model=model_config.model,
+            model_provider=model_config.model_provider,
+            api_base=model_config.api_base,
+            call_args=model_config.call_args,
+            request_args=new_args,
+        )
         response = await litellm.acompletion(
             **new_args,
         )

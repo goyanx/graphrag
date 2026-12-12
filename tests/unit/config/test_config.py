@@ -53,7 +53,12 @@ embedding_models:
     assert embedding.api_key is None
 
 
-@mock.patch.dict(os.environ, {"CUSTOM_API_KEY": FAKE_API_KEY}, clear=True)
+# clear=True drops the session opt-out, so these upstream OpenAI fixtures set it again.
+@mock.patch.dict(
+    os.environ,
+    {"CUSTOM_API_KEY": FAKE_API_KEY, "GRAPHRAG_LOCAL_ONLY": "false"},
+    clear=True,
+)
 def test_load_minimal_config() -> None:
     cwd = Path.cwd()
     root_dir = (Path(__file__).parent / "fixtures" / "minimal_config").resolve()
@@ -68,7 +73,11 @@ def test_load_minimal_config() -> None:
     os.chdir(cwd)
 
 
-@mock.patch.dict(os.environ, {"CUSTOM_API_KEY": FAKE_API_KEY}, clear=True)
+@mock.patch.dict(
+    os.environ,
+    {"CUSTOM_API_KEY": FAKE_API_KEY, "GRAPHRAG_LOCAL_ONLY": "false"},
+    clear=True,
+)
 def test_load_config_with_cli_overrides() -> None:
     cwd = Path.cwd()
     root_dir = (Path(__file__).parent / "fixtures" / "minimal_config").resolve()

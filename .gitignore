@@ -42,6 +42,8 @@ __blobstorage__/
 
 # Getting started example
 ragtest/
+workspaces/
+import/
 .ragtest/
 .pipelines
 .pipeline

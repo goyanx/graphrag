@@ -227,3 +227,16 @@ Ashish
 apos
 dearmor
 venv
+
+# Local models
+GGUF
+PYTHONDONTWRITEBYTECODE
+PYTHONUNBUFFERED
+Qwen
+aiplatform
+fastmcp
+groq
+libgomp
+mxbai
+nomic
+qwen

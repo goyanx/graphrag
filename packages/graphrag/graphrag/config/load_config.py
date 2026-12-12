@@ -14,6 +14,7 @@ from graphrag.config.models.graph_rag_config import GraphRagConfig
 def load_config(
     root_dir: str | Path,
     cli_overrides: dict[str, Any] | None = None,
+    set_cwd: bool = True,
 ) -> GraphRagConfig:
     """Load configuration from a file.
 
@@ -25,6 +26,9 @@ def load_config(
     cli_overrides : dict[str, Any] | None
         A nested dictionary of cli overrides.
         Example: {'output': {'base_dir': 'override_value'}}
+    set_cwd : bool
+        When True, change the process working directory to the project root
+        before relative paths in the config are resolved.
 
     Returns
     -------
@@ -44,4 +48,5 @@ def load_config(
         config_initializer=GraphRagConfig,
         config_path=root_dir,
         overrides=cli_overrides,
+        set_cwd=set_cwd,
     )
