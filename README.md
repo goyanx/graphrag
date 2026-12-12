@@ -33,10 +33,10 @@ To learn more about GraphRAG and how it can be used to enhance your LLM's abilit
 This fork runs GraphRAG against a local Ollama server instead of OpenAI. Defaults are `qwen2.5:14b-instruct-q4_K_M` (about 9 GB, one of two 12 GB GPUs) and `nomic-embed-text` (about 275 MB, 768 dimensions, the other GPU), with 128 GB of system RAM assumed for the Python stack and any KV-cache spill. `GRAPHRAG_LOCAL_ONLY` defaults to `true` and rejects `api.openai.com`, Azure OpenAI, Anthropic, and other commercial model hosts before a request is sent. The API key written by `graphrag init` is the placeholder `ollama`.
 
 ```bash
-docker compose up --build
+docker compose --profile ollama up --build
 ```
 
-That starts Ollama on both GPUs, pulls the two default models, and serves the MCP server at `http://127.0.0.1:8000/mcp`. Details, model swaps, and a Cursor config are in [docs/local_deployment.md](docs/local_deployment.md).
+That starts Ollama on both GPUs, pulls the 14B query model, the 7B extract model, and the embedding model, and serves the MCP server at `http://127.0.0.1:8000/mcp`. For higher ingestion throughput, `docker compose --profile vllm up --build` runs two prefix-caching vLLM workers, one per GPU. Details, model swaps, and a Cursor config are in [docs/local_deployment.md](docs/local_deployment.md).
 
 ## Quickstart
 

@@ -4,11 +4,14 @@
 """MCP workspace tools and the background job lifecycle, with models mocked."""
 
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
+from graphrag.config.defaults import FAST_INGEST_CHUNK_OVERLAP, FAST_INGEST_CHUNK_SIZE
+from graphrag.config.load_config import load_config
 from graphrag.mcp.server import build_server
 from graphrag.mcp.service import GraphRagService
 
@@ -237,6 +240,70 @@ def test_mcp_tools_cover_the_lifecycle(
     assert listed[0]["name"] == "demo"
     status = json.loads(tools["index_status"].fn(workspace="demo"))
     assert status["documents"][0]["name"] == "a.txt"
+
+
+def test_start_index_updates_when_an_index_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GRAPHRAG_LOCAL_ONLY", "true")
+    seen: dict[str, Any] = {}
+
+    def index_runner(**kwargs: Any) -> dict[str, Any]:
+        seen["update"] = kwargs["update"]
+        seen["method"] = kwargs["method"]
+        return {"method": kwargs["method"], "update": kwargs["update"], "workflows": []}
+
+    service = _service(tmp_path, index_runner=index_runner)
+    service.init_workspace("notes")
+    first = service.start_index("notes", method="standard")
+    _wait_for(service, first["id"], "succeeded")
+    assert seen["update"] is False
+
+    output = Path(service.root, "notes", "output")
+    output.mkdir(parents=True)
+    for name in ("entities", "communities", "community_reports", "text_units"):
+        (output / f"{name}.parquet").write_bytes(b"parquet")
+    second = service.start_index("notes", method="standard")
+    finished = _wait_for(service, second["id"], "succeeded")
+    assert finished["result"]["update"] is True
+    assert seen["update"] is True
+
+    third = service.start_index("notes", method="standard", update=False)
+    _wait_for(service, third["id"], "succeeded")
+    assert seen["update"] is False
+
+
+def test_fast_ingest_preset_from_mcp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GRAPHRAG_LOCAL_ONLY", "true")
+    seen: dict[str, Any] = {}
+
+    def index_runner(**kwargs: Any) -> dict[str, Any]:
+        seen["method"] = kwargs["method"]
+        return {"method": kwargs["method"], "update": kwargs["update"], "workflows": []}
+
+    service = _service(tmp_path, index_runner=index_runner)
+    created = service.init_workspace("notes", fast_ingest=True)
+    assert created["fast_ingest"] is True
+    previous = Path.cwd()
+    try:
+        config = load_config(created["path"])
+    finally:
+        os.chdir(previous)
+    assert config.chunking.size == FAST_INGEST_CHUNK_SIZE
+    assert config.chunking.overlap == FAST_INGEST_CHUNK_OVERLAP
+
+    service.init_workspace("wide")
+    queued = service.start_index("wide", method="fast", update=False)
+    _wait_for(service, queued["id"], "succeeded")
+    assert seen["method"] == "fast"
+    previous = Path.cwd()
+    try:
+        wide = load_config(Path(service.root, "wide"))
+    finally:
+        os.chdir(previous)
+    assert wide.chunking.size == FAST_INGEST_CHUNK_SIZE
 
 
 def _wait_for(service: GraphRagService, job_id: str, status: str) -> dict[str, Any]:

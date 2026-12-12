@@ -69,6 +69,27 @@ Set `GRAPHRAG_LOCAL_ONLY=false` only when you intend to pay an external provider
 
 `type: mock` configs are not checked. They never open a socket.
 
+## Faster ingestion
+
+Three settings cut the number of LLM calls during indexing.
+
+`extract_graph.max_gleanings` defaults to `0`. A gleaning of 1 sends a second completion for every chunk. Set it back to `1` in `settings.yaml` when you want that extra pass.
+
+`graphrag init --fast-ingest` writes 80-token chunks with 10 tokens of overlap. Pair it with `graphrag index --method fast`, which builds the graph from noun phrases instead of an extraction prompt. The same preset is `init_workspace(fast_ingest=true)` and `start_index(method="fast")` on the MCP server. `start_index` with `method="fast"` rewrites the chunk size to that preset before the job starts.
+
+`start_index` omits `update` on purpose. If the workspace already has an index, the job is an incremental update. Pass `update=false` for a full rebuild.
+
+## Split extraction and query models
+
+`settings.yaml` defines two completion models:
+
+| Config key | Env var | Default | Used by |
+| --- | --- | --- | --- |
+| `default_completion_model` | `GRAPHRAG_COMPLETION_MODEL` | `qwen2.5:14b-instruct-q4_K_M` | Community reports and local, global, drift, and basic search |
+| `extract_completion_model` | `GRAPHRAG_EXTRACT_MODEL` | `qwen2.5:7b-instruct-q5_K_M` | `extract_graph` and `summarize_descriptions` |
+
+Each model has its own base URL: `GRAPHRAG_API_BASE` and `GRAPHRAG_EXTRACT_API_BASE`. On the Ollama profile both URLs are the Ollama server, so the 7B and 14B models share one runtime and 24 GB is enough to keep them loaded with the embedding model. Point `GRAPHRAG_EXTRACT_API_BASE` at `http://vllm-lb:8000/v1` and `GRAPHRAG_EXTRACT_MODEL` at `Qwen/Qwen2.5-7B-Instruct-AWQ` when the vLLM profile is serving extraction. Leave the query model on the 14B or 32B id when that model is actually loaded. The vLLM profile itself serves the 7B on both GPUs, so query traffic there uses the same 7B unless you switch back to Ollama.
+
 ## Docker
 
 Requirements:
@@ -77,19 +98,31 @@ Requirements:
 - NVIDIA driver that exposes both GPUs
 - On Windows: Docker Desktop, WSL2 backend, and GPU support turned on. Install the NVIDIA driver on Windows. You do not install a second driver inside the WSL distro.
 
-From the repository root:
+From the repository root, the Ollama profile is the simple default:
 
 ```bash
-docker compose up --build
+docker compose --profile ollama up --build
 ```
 
-The first start pulls `qwen2.5:14b-instruct-q4_K_M` and `nomic-embed-text` into the `ollama-models` volume, then starts the MCP server. Later starts reuse the volume.
+The first start pulls the 14B query model, the 7B extract model, and `nomic-embed-text` into the `ollama-models` volume, then starts the MCP server. Later starts reuse the volume.
+
+The `vllm` profile is the high-throughput alternative. It does not start the GPU Ollama service. Two vLLM workers each pin one 12 GB GPU and serve `Qwen/Qwen2.5-7B-Instruct-AWQ` with prefix caching, `gpu-memory-utilization` 0.85, and an 8,192-token context. nginx on the Docker name `vllm-lb` spreads requests across them. Embeddings stay on a CPU-only Ollama container (`ollama-embed`) so both GPUs stay on the LLM. Set `concurrent_requests: 12` in the workspace `settings.yaml` (the Ollama default of 1 is too low for two workers).
+
+```bash
+docker compose --profile vllm up --build
+```
+
+`GRAPHRAG_LOCAL_ONLY` allows the single-label name `vllm-lb`. Inside that profile the MCP server uses `http://vllm-lb:8000/v1` for chat and `http://ollama-embed:11434/v1` for embeddings. The load balancer is also published on host port 8001.
 
 | Service | Address | Role |
 | --- | --- | --- |
-| `ollama` | `http://127.0.0.1:11434` | Both GPUs, model weights |
-| `model-init` | (exits 0) | `ollama pull` for the two defaults |
-| `graphrag-mcp` | `http://127.0.0.1:8000/mcp` | GraphRAG MCP server |
+| `ollama` | `http://127.0.0.1:11434` | Ollama profile. Both GPUs |
+| `model-init` | (exits 0) | Pulls the 14B, 7B, and embedding models |
+| `graphrag-mcp` | `http://127.0.0.1:8000/mcp` | MCP server for the Ollama profile |
+| `vllm-gpu0` / `vllm-gpu1` | internal `:8000` | vLLM profile. One AWQ 7B worker per GPU |
+| `vllm-lb` | `http://127.0.0.1:8001` | nginx in front of the two workers |
+| `ollama-embed` | `http://ollama-embed:11434` | vLLM profile. CPU embeddings |
+| `graphrag-mcp-vllm` | `http://127.0.0.1:8000/mcp` | MCP server for the vLLM profile |
 
 Workspaces are bind-mounted at `./workspaces`. Files you want to copy in with the `add_file` tool go in `./import` (`GRAPHRAG_IMPORT_DIR`).
 
@@ -98,12 +131,12 @@ Inside the GraphRAG container, `GRAPHRAG_API_BASE` is `http://ollama:11434/v1` a
 Check the processes:
 
 ```bash
-docker compose ps
+docker compose --profile ollama ps
 curl http://127.0.0.1:8000/health
-docker compose exec ollama ollama ps
+docker compose --profile ollama exec ollama ollama ps
 ```
 
-To load a different model, change `GRAPHRAG_COMPLETION_MODEL` in `.env`, then `docker compose up` again so `model-init` pulls it. Existing workspaces keep the model id that was written into their own `.env` until you change that file or re-init with `--force`.
+To load a different model, change `GRAPHRAG_COMPLETION_MODEL` or `GRAPHRAG_EXTRACT_MODEL` in `.env`, then `docker compose --profile ollama up` again so `model-init` pulls it. Existing workspaces keep the model ids written into their own `.env` until you change that file or re-init with `--force`.
 
 GPU reservation uses the Compose `deploy.resources.reservations.devices` block with `count: all`, which selects every NVIDIA GPU Docker can see. That is the same on Linux and on Docker Desktop.
 
@@ -113,6 +146,7 @@ Install [Ollama](https://ollama.com/download), pull the same two models, and kee
 
 ```bash
 ollama pull qwen2.5:14b-instruct-q4_K_M
+ollama pull qwen2.5:7b-instruct-q5_K_M
 ollama pull nomic-embed-text
 uv sync --all-packages
 uv run graphrag init --root ./ragtest
@@ -146,11 +180,11 @@ Tools:
 | Tool | What it does |
 | --- | --- |
 | `list_workspaces` | Workspaces under `GRAPHRAG_WORKSPACES_DIR` (default `./workspaces`) |
-| `init_workspace` | `graphrag init` with the local defaults |
+| `init_workspace` | `graphrag init` with the local defaults. `fast_ingest=true` writes 80-token chunks |
 | `add_document` | Write a `.txt` file into `input/` |
 | `add_file` | Copy a `.txt` file from the workspaces directory or `GRAPHRAG_IMPORT_DIR` |
 | `list_documents` | Files currently in `input/` |
-| `start_index` | Full (`method=standard` or `fast`) or incremental (`update=true`) index. Returns a job id |
+| `start_index` | `standard` or `fast` (fast also sets 80-token chunks). Omitting `update` incrementally updates an existing index. `update=false` rebuilds. Returns a job id |
 | `start_query` | `local`, `global`, `drift`, or `basic` search in the background |
 | `query` | Same search, but waits for the answer |
 | `get_job` / `list_jobs` | Status, progress, error, and result |

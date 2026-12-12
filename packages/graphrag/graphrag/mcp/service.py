@@ -13,7 +13,12 @@ from pathlib import Path
 from typing import Any
 
 from graphrag.cli.initialize import initialize_project_at
-from graphrag.config.defaults import DEFAULT_COMPLETION_MODEL, DEFAULT_EMBEDDING_MODEL
+from graphrag.config.defaults import (
+    DEFAULT_COMPLETION_MODEL,
+    DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_EXTRACT_MODEL,
+)
+from graphrag.config.fast_ingest import apply_fast_ingest_to_workspace
 from graphrag.mcp.jobs import JobManager
 from graphrag.mcp.runners import (
     default_index_runner,
@@ -107,6 +112,8 @@ class GraphRagService:
         force: bool = False,
         completion_model: str | None = None,
         embedding_model: str | None = None,
+        extract_model: str | None = None,
+        fast_ingest: bool = False,
     ) -> dict[str, Any]:
         """Create a workspace with the local model defaults.
 
@@ -120,6 +127,10 @@ class GraphRagService:
             Chat model id written to ``.env``. Defaults to the 14B quant.
         embedding_model : str | None
             Embedding model id written to ``.env``.
+        extract_model : str | None
+            Extraction model id written to ``.env``. Defaults to the 7B quant.
+        fast_ingest : bool
+            Write the 80-token chunk preset used with ``method="fast"``.
 
         Returns
         -------
@@ -132,8 +143,15 @@ class GraphRagService:
             force=force,
             model=completion_model or DEFAULT_COMPLETION_MODEL,
             embedding_model=embedding_model or DEFAULT_EMBEDDING_MODEL,
+            fast_ingest=fast_ingest,
+            extract_model=extract_model or DEFAULT_EXTRACT_MODEL,
         )
-        return {"name": name, "path": str(path), "created": True}
+        return {
+            "name": name,
+            "path": str(path),
+            "created": True,
+            "fast_ingest": fast_ingest,
+        }
 
     def add_document(self, workspace: str, name: str, text: str) -> dict[str, Any]:
         """Write a ``.txt`` document into the workspace input folder.
@@ -200,7 +218,12 @@ class GraphRagService:
         return self._list_input_files(input_dir)
 
     def start_index(
-        self, workspace: str, *, method: str = "standard", update: bool = False
+        self,
+        workspace: str,
+        *,
+        method: str = "standard",
+        update: bool | None = None,
+        fast_ingest: bool = False,
     ) -> dict[str, Any]:
         """Start indexing in the background and return the job snapshot.
 
@@ -209,9 +232,13 @@ class GraphRagService:
         workspace : str
             Existing workspace name.
         method : str
-            ``standard`` or ``fast``.
-        update : bool
-            When True, run an incremental update over the existing index.
+            ``standard`` (LLM extraction) or ``fast`` (NLP extraction).
+            ``fast`` also writes the 80-token chunk preset.
+        update : bool | None
+            Incremental update when True, full rebuild when False.
+            When omitted, an existing index is updated and a new one is built in full.
+        fast_ingest : bool
+            Write the short-chunk preset and run ``method="fast"``.
 
         Returns
         -------
@@ -225,10 +252,16 @@ class GraphRagService:
             If a method is unknown or this workspace already has an index job running.
         """
         normalized = method.strip().lower()
+        if fast_ingest:
+            normalized = "fast"
         if normalized not in _INDEX_METHODS:
             msg = f"Unknown index method {normalized!r}. Use 'standard' or 'fast'."
             raise ValueError(msg)
         path = self._require_workspace(workspace)
+        if normalized == "fast":
+            apply_fast_ingest_to_workspace(path)
+        if update is None:
+            update = bool(self.index_status(workspace)["indexed"])
         active = self.jobs.has_active(workspace, "index")
         if active is not None:
             msg = (

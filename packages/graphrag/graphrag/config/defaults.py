@@ -29,11 +29,20 @@ DEFAULT_OUTPUT_BASE_DIR = "output"
 DEFAULT_CACHE_BASE_DIR = "cache"
 DEFAULT_UPDATE_OUTPUT_BASE_DIR = "update_output"
 DEFAULT_COMPLETION_MODEL_ID = "default_completion_model"
+DEFAULT_EXTRACT_MODEL_ID = "extract_completion_model"
 DEFAULT_COMPLETION_MODEL_AUTH_TYPE = AuthMethod.ApiKey
 # Qwen2.5 14B Instruct, Q4_K_M. About 9 GB, so it fits on one 12 GB GPU and
 # leaves the second GPU for the embedding model plus KV-cache headroom.
 # Swap via GRAPHRAG_COMPLETION_MODEL or `graphrag init --model`.
 DEFAULT_COMPLETION_MODEL = "qwen2.5:14b-instruct-q4_K_M"
+# Faster model for graph extraction and description summaries. About 5.5 GB
+# at Q5_K_M, so it can sit beside the 14B query model in 24 GB.
+DEFAULT_EXTRACT_MODEL = "qwen2.5:7b-instruct-q5_K_M"
+# NLP co-occurrence graphs get denser with short chunks. Used by --fast-ingest.
+FAST_INGEST_CHUNK_SIZE = 80
+FAST_INGEST_CHUNK_OVERLAP = 10
+# Dual 7B vLLM workers can keep this many GraphRAG calls in flight.
+VLLM_CONCURRENT_REQUESTS = 12
 DEFAULT_EMBEDDING_MODEL_ID = "default_embedding_model"
 DEFAULT_EMBEDDING_MODEL_AUTH_TYPE = AuthMethod.ApiKey
 # nomic-embed-text is about 275 MB and 768 dimensions. It stays resident next
@@ -160,8 +169,9 @@ class ExtractGraphDefaults:
     entity_types: list[str] = field(
         default_factory=lambda: ["organization", "person", "geo", "event"]
     )
-    max_gleanings: int = 1
-    completion_model_id: str = DEFAULT_COMPLETION_MODEL_ID
+    # Zero skips the extra gleaning pass, which otherwise doubles LLM calls per chunk.
+    max_gleanings: int = 0
+    completion_model_id: str = DEFAULT_EXTRACT_MODEL_ID
     model_instance_name: str = "extract_graph"
 
 
@@ -332,7 +342,7 @@ class SummarizeDescriptionsDefaults:
     prompt: None = None
     max_length: int = 500
     max_input_tokens: int = 4_000
-    completion_model_id: str = DEFAULT_COMPLETION_MODEL_ID
+    completion_model_id: str = DEFAULT_EXTRACT_MODEL_ID
     model_instance_name: str = "summarize_descriptions"
 
 

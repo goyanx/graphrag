@@ -240,3 +240,7 @@ libgomp
 mxbai
 nomic
 qwen
+awq
+nginx
+vllm
+seqs

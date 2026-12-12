@@ -80,11 +80,14 @@ def build_server(
         force: bool = False,
         completion_model: str | None = None,
         embedding_model: str | None = None,
+        extract_model: str | None = None,
+        fast_ingest: bool = False,
     ) -> str:
         """Create a workspace with local model defaults and a placeholder API key.
 
-        name is a slug (letters, numbers, underscore, hyphen). completion_model and
-        embedding_model override the Qwen2.5 14B and nomic-embed-text defaults.
+        name is a slug (letters, numbers, underscore, hyphen). completion_model is
+        the query model (14B by default). extract_model is the faster extraction
+        model (7B by default). fast_ingest=true writes 80-token chunks for method fast.
         """
         return _dump(
             graph.init_workspace(
@@ -92,6 +95,8 @@ def build_server(
                 force=force,
                 completion_model=completion_model,
                 embedding_model=embedding_model,
+                extract_model=extract_model,
+                fast_ingest=fast_ingest,
             )
         )
 
@@ -112,15 +117,24 @@ def build_server(
 
     @tool
     def start_index(
-        workspace: str, method: str = "standard", update: bool = False
+        workspace: str,
+        method: str = "standard",
+        update: bool | None = None,
+        fast_ingest: bool = False,
     ) -> str:
-        """Start a full or incremental index in the background.
+        """Start indexing in the background.
 
-        method is "standard" (LLM extraction) or "fast" (NLP extraction).
-        update=true runs the incremental update pipeline.
+        method is "standard" (LLM extraction) or "fast" (NLP extraction with
+        80-token chunks). fast_ingest=true selects method fast.
+        Omit update to rebuild when no index exists and to incrementally update
+        when one does. update=false forces a full rebuild.
         Returns a job. Poll get_job; do not wait inside this call.
         """
-        return _dump(graph.start_index(workspace, method=method, update=update))
+        return _dump(
+            graph.start_index(
+                workspace, method=method, update=update, fast_ingest=fast_ingest
+            )
+        )
 
     @tool
     def start_query(

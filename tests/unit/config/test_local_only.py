@@ -65,6 +65,7 @@ def test_local_endpoint_and_placeholder_key_are_allowed(
         "http://192.168.1.20:11434/v1",
         "http://172.16.0.4:11434/v1",
         "http://ollama:11434/v1",
+        "http://vllm-lb:8000/v1",
         "http://host.docker.internal:11434/v1",
         "https://llm.local:11434/v1",
     ],
