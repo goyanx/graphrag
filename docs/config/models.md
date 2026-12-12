@@ -2,9 +2,17 @@
 
 This page contains information on selecting a model to use and options to supply your own model for GraphRAG. Note that this is not a guide to finding the right model for your use case.
 
-## Default Model Support
+## Local defaults
 
-GraphRAG was built and tested using OpenAI models, so this is the default model set we support. This is not intended to be a limiter or statement of quality or fitness for your use case, only that it's the set we are most familiar with for prompting, tuning, and debugging.
+`graphrag init` targets a local OpenAI-compatible server, not `api.openai.com`. The chat default is `qwen2.5:14b-instruct-q4_K_M` and the embedding default is `nomic-embed-text`, with `api_base` `${GRAPHRAG_API_BASE}` (`http://127.0.0.1:11434/v1` unless you override it) and the placeholder key `ollama`.
+
+`GRAPHRAG_LOCAL_ONLY` defaults to `true`. Model validation and the LiteLLM call site both reject a missing `api_base` and known commercial hosts before a request is sent. Set `GRAPHRAG_LOCAL_ONLY=false` only when an external API is intentional. Model choice, Docker, and the MCP server are documented in [Local GraphRAG](../local_deployment.md).
+
+`model_provider: openai` in the generated file means the OpenAI-compatible protocol that Ollama exposes at `/v1`. It does not select `gpt-4` or `text-embedding-3-*`.
+
+## Upstream model notes
+
+GraphRAG was originally tested with OpenAI models. Those notes below describe that history. They are not the defaults of this fork.
 
 GraphRAG uses [LiteLLM](https://docs.litellm.ai/) for calling language models. LiteLLM provides support for 100+ models though it is important to note that when choosing a model it must support returning [structured outputs](https://openai.com/index/introducing-structured-outputs-in-the-api/) adhering to a [JSON schema](https://docs.litellm.ai/docs/completion/json_mode).
 

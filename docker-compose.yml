@@ -1,0 +1,274 @@
+# Local GraphRAG stack for 2x 12 GB NVIDIA GPUs.
+#
+# Simple default (Ollama, one 14B query model and one 7B extract model):
+#   docker compose --profile ollama up --build
+#
+# Dual-GPU vLLM (two 7B workers, prefix caching, embeddings on CPU):
+#   docker compose --profile vllm up --build
+#
+# Do not enable both profiles at once. They want the same two GPUs.
+# Works with Docker Desktop on Windows (WSL2 backend + NVIDIA GPU support)
+# and with Docker Engine on Linux. Containers never receive a real OpenAI key.
+
+name: graphrag-local
+
+x-graphrag-mcp: &graphrag-mcp
+  build:
+    context: .
+    dockerfile: Dockerfile
+  ports:
+    - "8000:8000"
+  volumes:
+    - ./workspaces:/data/workspaces
+    - ./import:/data/import
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "python",
+        "-c",
+        "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).read()",
+      ]
+    interval: 15s
+    timeout: 5s
+    retries: 10
+    start_period: 40s
+  restart: unless-stopped
+
+x-vllm-worker: &vllm-worker
+  image: vllm/vllm-openai:latest
+  profiles: ["vllm"]
+  ipc: host
+  shm_size: "4gb"
+  volumes:
+    - vllm-cache:/root/.cache/huggingface
+  environment:
+    HF_HOME: /root/.cache/huggingface
+    HUGGING_FACE_HUB_TOKEN: ${HUGGING_FACE_HUB_TOKEN:-}
+  entrypoint: ["vllm", "serve"]
+  command:
+    - ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct-AWQ}
+    - --host
+    - 0.0.0.0
+    - --port
+    - "8000"
+    - --enable-prefix-caching
+    - --gpu-memory-utilization
+    - "0.85"
+    - --max-model-len
+    - "8192"
+    - --max-num-seqs
+    - "8"
+    - --quantization
+    - awq
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "python",
+        "-c",
+        "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).read()",
+      ]
+    interval: 20s
+    timeout: 5s
+    retries: 30
+    start_period: 180s
+  restart: unless-stopped
+
+services:
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      OLLAMA_HOST: 0.0.0.0:11434
+      # 14B query model, 7B extract model, and the embedding model.
+      OLLAMA_MAX_LOADED_MODELS: "3"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: 24h
+      OLLAMA_CONTEXT_LENGTH: "12288"
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+    volumes:
+      - ollama-models:/root/.ollama
+    ports:
+      - "11434:11434"
+    shm_size: "2gb"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  model-init:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      GRAPHRAG_COMPLETION_MODEL: ${GRAPHRAG_COMPLETION_MODEL:-qwen2.5:14b-instruct-q4_K_M}
+      GRAPHRAG_EXTRACT_MODEL: ${GRAPHRAG_EXTRACT_MODEL:-qwen2.5:7b-instruct-q5_K_M}
+      GRAPHRAG_EMBEDDING_MODEL: ${GRAPHRAG_EMBEDDING_MODEL:-nomic-embed-text}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        ollama pull "$$GRAPHRAG_COMPLETION_MODEL"
+        ollama pull "$$GRAPHRAG_EXTRACT_MODEL"
+        ollama pull "$$GRAPHRAG_EMBEDDING_MODEL"
+    restart: "no"
+
+  graphrag-mcp:
+    <<: *graphrag-mcp
+    profiles: ["ollama"]
+    depends_on:
+      model-init:
+        condition: service_completed_successfully
+    environment:
+      GRAPHRAG_LOCAL_ONLY: "true"
+      GRAPHRAG_API_KEY: ollama
+      GRAPHRAG_API_BASE: http://ollama:11434/v1
+      GRAPHRAG_EXTRACT_API_BASE: http://ollama:11434/v1
+      GRAPHRAG_EMBEDDING_API_BASE: http://ollama:11434/v1
+      GRAPHRAG_COMPLETION_MODEL: ${GRAPHRAG_COMPLETION_MODEL:-qwen2.5:14b-instruct-q4_K_M}
+      GRAPHRAG_EXTRACT_MODEL: ${GRAPHRAG_EXTRACT_MODEL:-qwen2.5:7b-instruct-q5_K_M}
+      GRAPHRAG_EMBEDDING_MODEL: ${GRAPHRAG_EMBEDDING_MODEL:-nomic-embed-text}
+      GRAPHRAG_WORKSPACES_DIR: /data/workspaces
+      GRAPHRAG_IMPORT_DIR: /data/import
+      GRAPHRAG_MCP_TRANSPORT: streamable-http
+      GRAPHRAG_MCP_HOST: 0.0.0.0
+      GRAPHRAG_MCP_PORT: "8000"
+      OPENAI_API_KEY: ollama
+      OPENAI_API_BASE: http://ollama:11434/v1
+      OPENAI_BASE_URL: http://ollama:11434/v1
+
+  vllm-gpu0:
+    <<: *vllm-worker
+    environment:
+      HF_HOME: /root/.cache/huggingface
+      HUGGING_FACE_HUB_TOKEN: ${HUGGING_FACE_HUB_TOKEN:-}
+      CUDA_VISIBLE_DEVICES: "0"
+      NVIDIA_VISIBLE_DEVICES: "0"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]
+
+  vllm-gpu1:
+    <<: *vllm-worker
+    environment:
+      HF_HOME: /root/.cache/huggingface
+      HUGGING_FACE_HUB_TOKEN: ${HUGGING_FACE_HUB_TOKEN:-}
+      CUDA_VISIBLE_DEVICES: "1"
+      NVIDIA_VISIBLE_DEVICES: "1"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["1"]
+              capabilities: [gpu]
+
+  vllm-lb:
+    profiles: ["vllm"]
+    image: nginx:1.27-alpine
+    depends_on:
+      vllm-gpu0:
+        condition: service_healthy
+      vllm-gpu1:
+        condition: service_healthy
+    volumes:
+      - ./docker/vllm/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8001:8000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  ollama-embed:
+    profiles: ["vllm"]
+    image: ollama/ollama:latest
+    environment:
+      # Keep both GPUs free for the vLLM workers.
+      NVIDIA_VISIBLE_DEVICES: void
+      OLLAMA_NUM_GPU: "0"
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: 24h
+    volumes:
+      - ollama-embed-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  embed-init:
+    profiles: ["vllm"]
+    image: ollama/ollama:latest
+    depends_on:
+      ollama-embed:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama-embed:11434
+      GRAPHRAG_EMBEDDING_MODEL: ${GRAPHRAG_EMBEDDING_MODEL:-nomic-embed-text}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        ollama pull "$$GRAPHRAG_EMBEDDING_MODEL"
+    restart: "no"
+
+  graphrag-mcp-vllm:
+    <<: *graphrag-mcp
+    profiles: ["vllm"]
+    depends_on:
+      vllm-lb:
+        condition: service_healthy
+      embed-init:
+        condition: service_completed_successfully
+    environment:
+      GRAPHRAG_LOCAL_ONLY: "true"
+      GRAPHRAG_API_KEY: ollama
+      # Both chat roles hit the load balancer. Raise concurrent_requests to 12
+      # in the workspace settings.yaml so the two GPUs stay busy.
+      GRAPHRAG_API_BASE: http://vllm-lb:8000/v1
+      GRAPHRAG_EXTRACT_API_BASE: http://vllm-lb:8000/v1
+      GRAPHRAG_EMBEDDING_API_BASE: http://ollama-embed:11434/v1
+      GRAPHRAG_COMPLETION_MODEL: ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct-AWQ}
+      GRAPHRAG_EXTRACT_MODEL: ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct-AWQ}
+      GRAPHRAG_EMBEDDING_MODEL: ${GRAPHRAG_EMBEDDING_MODEL:-nomic-embed-text}
+      GRAPHRAG_WORKSPACES_DIR: /data/workspaces
+      GRAPHRAG_IMPORT_DIR: /data/import
+      GRAPHRAG_MCP_TRANSPORT: streamable-http
+      GRAPHRAG_MCP_HOST: 0.0.0.0
+      GRAPHRAG_MCP_PORT: "8000"
+      OPENAI_API_KEY: ollama
+      OPENAI_API_BASE: http://vllm-lb:8000/v1
+      OPENAI_BASE_URL: http://vllm-lb:8000/v1
+
+volumes:
+  ollama-models:
+  ollama-embed-models:
+  vllm-cache:

@@ -13,6 +13,7 @@ import typer
 from graphrag.config.defaults import (
     DEFAULT_COMPLETION_MODEL,
     DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_EXTRACT_MODEL,
     graphrag_config_defaults,
 )
 from graphrag.config.enums import IndexingMethod, SearchMethod
@@ -112,12 +113,20 @@ def _initialize_cli(
         DEFAULT_COMPLETION_MODEL,
         "--model",
         "-m",
+        help=(
+            "Local chat model id (default fits one 12 GB GPU). "
+            "Written to GRAPHRAG_COMPLETION_MODEL in .env."
+        ),
         prompt="Specify the default chat model to use",
     ),
     embedding_model: str = typer.Option(
         DEFAULT_EMBEDDING_MODEL,
         "--embedding",
         "-e",
+        help=(
+            "Local embedding model id (default is nomic-embed-text, 768 dimensions). "
+            "Written to GRAPHRAG_EMBEDDING_MODEL in .env."
+        ),
         prompt="Specify the default embedding model to use",
     ),
     force: bool = typer.Option(
@@ -126,12 +135,33 @@ def _initialize_cli(
         "-f",
         help="Force initialization even if the project already exists.",
     ),
+    fast_ingest: bool = typer.Option(
+        False,
+        "--fast-ingest/--no-fast-ingest",
+        help=(
+            "Write 80-token chunks with 10-token overlap for "
+            "`graphrag index --method fast`."
+        ),
+    ),
+    extract_model: str = typer.Option(
+        DEFAULT_EXTRACT_MODEL,
+        "--extract-model",
+        help=(
+            "Faster model for graph extraction and description summaries. "
+            "Written to GRAPHRAG_EXTRACT_MODEL in .env."
+        ),
+    ),
 ) -> None:
     """Generate a default configuration file."""
     from graphrag.cli.initialize import initialize_project_at
 
     initialize_project_at(
-        path=root, force=force, model=model, embedding_model=embedding_model
+        path=root,
+        force=force,
+        model=model,
+        embedding_model=embedding_model,
+        fast_ingest=fast_ingest,
+        extract_model=extract_model,
     )
 
 

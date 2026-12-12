@@ -29,12 +29,33 @@ DEFAULT_OUTPUT_BASE_DIR = "output"
 DEFAULT_CACHE_BASE_DIR = "cache"
 DEFAULT_UPDATE_OUTPUT_BASE_DIR = "update_output"
 DEFAULT_COMPLETION_MODEL_ID = "default_completion_model"
+DEFAULT_EXTRACT_MODEL_ID = "extract_completion_model"
 DEFAULT_COMPLETION_MODEL_AUTH_TYPE = AuthMethod.ApiKey
-DEFAULT_COMPLETION_MODEL = "gpt-4.1"
+# Qwen2.5 14B Instruct, Q4_K_M. About 9 GB, so it fits on one 12 GB GPU and
+# leaves the second GPU for the embedding model plus KV-cache headroom.
+# Swap via GRAPHRAG_COMPLETION_MODEL or `graphrag init --model`.
+DEFAULT_COMPLETION_MODEL = "qwen2.5:14b-instruct-q4_K_M"
+# Faster model for graph extraction and description summaries. About 5.5 GB
+# at Q5_K_M, so it can sit beside the 14B query model in 24 GB.
+DEFAULT_EXTRACT_MODEL = "qwen2.5:7b-instruct-q5_K_M"
+# NLP co-occurrence graphs get denser with short chunks. Used by --fast-ingest.
+FAST_INGEST_CHUNK_SIZE = 80
+FAST_INGEST_CHUNK_OVERLAP = 10
+# Dual 7B vLLM workers can keep this many GraphRAG calls in flight.
+VLLM_CONCURRENT_REQUESTS = 12
 DEFAULT_EMBEDDING_MODEL_ID = "default_embedding_model"
 DEFAULT_EMBEDDING_MODEL_AUTH_TYPE = AuthMethod.ApiKey
-DEFAULT_EMBEDDING_MODEL = "text-embedding-3-large"
+# nomic-embed-text is about 275 MB and 768 dimensions. It stays resident next
+# to the chat model. Reindex and set vector_store.vector_size if you swap it.
+DEFAULT_EMBEDDING_MODEL = "nomic-embed-text"
+# "openai" here is the OpenAI-compatible protocol used by Ollama's /v1 server,
+# not api.openai.com. DEFAULT_API_BASE keeps the call on the local server.
 DEFAULT_MODEL_PROVIDER = "openai"
+DEFAULT_API_BASE = "http://127.0.0.1:11434/v1"
+DEFAULT_LOCAL_API_KEY = "ollama"
+# nomic-embed-text v1.5. Index validation overwrites this from a live probe.
+DEFAULT_VECTOR_SIZE = 768
+DEFAULT_REQUEST_TIMEOUT_SECONDS = 600
 
 ENCODING_MODEL = "o200k_base"
 COGNITIVE_SERVICES_AUDIENCE = "https://cognitiveservices.azure.com/.default"
@@ -48,7 +69,7 @@ class BasicSearchDefaults:
 
     prompt: None = None
     k: int = 10
-    max_context_tokens: int = 12_000
+    max_context_tokens: int = 8_000
     completion_model_id: str = DEFAULT_COMPLETION_MODEL_ID
     embedding_model_id: str = DEFAULT_EMBEDDING_MODEL_ID
 
@@ -91,20 +112,21 @@ class DriftSearchDefaults:
 
     prompt: None = None
     reduce_prompt: None = None
-    data_max_tokens: int = 12_000
+    data_max_tokens: int = 8_000
     reduce_max_tokens: None = None
     reduce_temperature: float = 0
     reduce_max_completion_tokens: None = None
-    concurrency: int = 32
-    drift_k_followups: int = 20
+    # One follow-up wave at a time. A local GPU cannot absorb the old default of 32.
+    concurrency: int = 1
+    drift_k_followups: int = 8
     primer_folds: int = 5
-    primer_llm_max_tokens: int = 12_000
-    n_depth: int = 3
+    primer_llm_max_tokens: int = 8_000
+    n_depth: int = 2
     local_search_text_unit_prop: float = 0.9
     local_search_community_prop: float = 0.1
     local_search_top_k_mapped_entities: int = 10
     local_search_top_k_relationships: int = 10
-    local_search_max_data_tokens: int = 12_000
+    local_search_max_data_tokens: int = 8_000
     local_search_temperature: float = 0
     local_search_top_p: float = 1
     local_search_n: int = 1
@@ -147,7 +169,10 @@ class ExtractGraphDefaults:
     entity_types: list[str] = field(
         default_factory=lambda: ["organization", "person", "geo", "event"]
     )
-    max_gleanings: int = 1
+    # Zero skips the extra gleaning pass, which otherwise doubles LLM calls per chunk.
+    max_gleanings: int = 0
+    # The generated settings.yaml points this at DEFAULT_EXTRACT_MODEL_ID.
+    # Programmatic configs that only register one model keep using that model.
     completion_model_id: str = DEFAULT_COMPLETION_MODEL_ID
     model_instance_name: str = "extract_graph"
 
@@ -197,8 +222,8 @@ class GlobalSearchDefaults:
     map_prompt: None = None
     reduce_prompt: None = None
     knowledge_prompt: None = None
-    max_context_tokens: int = 12_000
-    data_max_tokens: int = 12_000
+    max_context_tokens: int = 8_000
+    data_max_tokens: int = 8_000
     map_max_length: int = 1000
     reduce_max_length: int = 2000
     dynamic_search_threshold: int = 1
@@ -267,7 +292,7 @@ class LocalSearchDefaults:
     conversation_history_max_turns: int = 5
     top_k_entities: int = 10
     top_k_relationships: int = 10
-    max_context_tokens: int = 12_000
+    max_context_tokens: int = 8_000
     completion_model_id: str = DEFAULT_COMPLETION_MODEL_ID
     embedding_model_id: str = DEFAULT_EMBEDDING_MODEL_ID
 
@@ -345,7 +370,9 @@ class GraphRagConfigDefaults:
     models: dict = field(default_factory=dict)
     completion_models: dict = field(default_factory=dict)
     embedding_models: dict = field(default_factory=dict)
-    concurrent_requests: int = 25
+    # One completion at a time matches a single local model on one 12 GB GPU.
+    # Raise this only if you have a smaller model or a server that batches well.
+    concurrent_requests: int = 1
     async_mode: AsyncType = AsyncType.Threaded
     reporting: ReportingDefaults = field(default_factory=ReportingDefaults)
     input_storage: InputStorageDefaults = field(default_factory=InputStorageDefaults)

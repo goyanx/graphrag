@@ -67,9 +67,21 @@ curl https://www.gutenberg.org/cache/epub/24022/pg24022.txt -o ./input/book.txt
 
 ## Set Up Workspace Variables
 
-### Using OpenAI
+`graphrag init` writes a local configuration. The chat default is `qwen2.5:14b-instruct-q4_K_M` and the embedding default is `nomic-embed-text`, both served by Ollama at `http://127.0.0.1:11434/v1`. The API key in `.env` is the placeholder `ollama`. You do not need an OpenAI account.
 
-If running in OpenAI mode, you only need to update the value of `GRAPHRAG_API_KEY` in the `.env` file with your OpenAI API key.
+`GRAPHRAG_LOCAL_ONLY` defaults to `true`. A missing `api_base`, or a base on `api.openai.com`, Azure OpenAI, Anthropic, or another commercial host, fails before any request is sent. See [Local GraphRAG](local_deployment.md) for the hardware notes, Docker Compose stack, and MCP server.
+
+Pull the models, add a `.txt` file under `input/`, then index:
+
+```sh
+ollama pull qwen2.5:14b-instruct-q4_K_M
+ollama pull nomic-embed-text
+graphrag index
+```
+
+### Using a paid API on purpose
+
+Set `GRAPHRAG_LOCAL_ONLY=false` in the environment before indexing, then point `api_base` and `api_key` at that provider. Leaving the variable unset does not enable OpenAI. The default is to refuse the call.
 
 ### Using Azure OpenAI
 

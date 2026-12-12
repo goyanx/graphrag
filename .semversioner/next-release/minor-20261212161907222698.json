@@ -1,0 +1,4 @@
+{
+  "type": "minor",
+  "description": "Add local Ollama defaults, a commercial API guardrail, Docker packaging, and an MCP server."
+}

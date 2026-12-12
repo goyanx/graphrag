@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from graphrag_llm.config.local_only import guard_litellm_request
 from graphrag_llm.config.metrics_config import MetricsConfig
 from graphrag_llm.config.rate_limit_config import RateLimitConfig
 from graphrag_llm.config.retry_config import RetryConfig
@@ -108,6 +109,17 @@ class ModelConfig(BaseModel):
         elif not self.api_key:
             msg = "api_key must be set when auth_method=api_key."
             raise ValueError(msg)
+
+        # Run after the provider checks so existing error messages stay stable
+        # when local-only mode is disabled. When it is enabled (the default),
+        # a missing or commercial api_base fails here, before any HTTP client
+        # is constructed.
+        guard_litellm_request(
+            model=self.model,
+            model_provider=self.model_provider,
+            api_base=self.api_base,
+            call_args=self.call_args,
+        )
 
     def validate_provider_auth_args(self, args: dict[str, Any]) -> None:
         """Reject credential overrides when authentication belongs to the provider."""

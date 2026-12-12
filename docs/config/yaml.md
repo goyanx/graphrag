@@ -25,19 +25,23 @@ This is a set of dicts, one for completion model configuration and one for embed
 
 For example:
 
+`graphrag init` writes a local Ollama configuration, not the hosted example below. See [Local GraphRAG](../local_deployment.md). `GRAPHRAG_LOCAL_ONLY` defaults to true and rejects this hosted shape until you set it to false.
+
 ```yml
 completion_models:
   default_completion_model:
     model_provider: openai
-    model: gpt-4.1
+    model: ${GRAPHRAG_COMPLETION_MODEL}
     auth_method: api_key
+    api_base: ${GRAPHRAG_API_BASE}
     api_key: ${GRAPHRAG_API_KEY}
 
 embedding_models:
   default_embedding_model:
     model_provider: openai
-    model: text-embedding-3-large
+    model: ${GRAPHRAG_EMBEDDING_MODEL}
     auth_method: api_key
+    api_base: ${GRAPHRAG_API_BASE}
     api_key: ${GRAPHRAG_API_KEY}
 ```
 
